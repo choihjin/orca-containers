@@ -88,23 +88,38 @@ describe('hosts', () => {
     assert.deepEqual(await hosts.anchor('local', null), { path: '/Users/me/orca-docker', workspaceId: 'identity:wt2:local:1', name: 'main' })
     assert.equal(listing.asks, 0)
     const windows = setup({ platform: 'win32' })
-    assert.deepEqual(windows.hosts.localHost(), { id: 'local', label: 'This computer', kind: 'local', status: 'unsupported' })
-    assert.deepEqual(await windows.hosts.anchor('local', null), { missing: 'no-workspace' })
+    assert.deepEqual(windows.hosts.localHost(), { id: 'local', label: 'This computer', kind: 'local', status: 'ready', terminals: false })
     assert.deepEqual(windows.cli.calls, [])
+    const other = setup({ platform: 'freebsd' })
+    assert.equal(other.hosts.localHost().status, 'unsupported')
+    assert.deepEqual(await other.hosts.anchor('local', null), { missing: 'no-workspace' })
+    assert.deepEqual(other.cli.calls, [])
     const linux = setup({ platform: 'linux' })
     assert.deepEqual(linux.hosts.localHost(), { id: 'local', label: 'This computer', kind: 'local', status: 'ready' })
   })
 
-  test('local is unsupported on Windows', async () => {
-    const { hosts } = setup({ platform: 'win32' })
-    assert.equal((await hosts.list())[0]?.status, 'unsupported')
+  test('a host ssh reaches under another name carries that name', async () => {
+    const { hosts, cli } = setup()
+    cli.environments = ['GPU1', 'GPU 1', 'a;b']
+    assert.deepEqual((await hosts.list()).slice(1), [
+      { id: 'ssh:GPU1', label: 'GPU1', kind: 'ssh', status: 'ready' },
+      { id: 'ssh:GPU 1', label: 'GPU 1', kind: 'ssh', status: 'ready', sshName: 'gpu-1' },
+      { id: 'ssh:a;b', label: 'a;b', kind: 'ssh', status: 'ready' },
+    ])
   })
 
-  // Ruling M9 (spec 2.1): on Windows nothing is tried, SSH hosts included.
-  test('on Windows the SSH hosts are unsupported too', async () => {
+  test('on Windows every host is ready, and only the local one opens no terminal', async () => {
     const { hosts } = setup({ platform: 'win32' })
+    assert.deepEqual((await hosts.list()).map((h) => [h.id, h.status, h.terminals]), [
+      ['local', 'ready', false], ['ssh:GPU1', 'ready', undefined], ['ssh:GPU2', 'ready', undefined], ['ssh:cloud-gpu', 'ready', undefined],
+    ])
+  })
+
+  test('an unsupported local platform does not lock the SSH hosts; their own kernel still does', async () => {
+    const { hosts, mem } = setup({ platform: 'freebsd' })
+    await mem.store.set(kernelKey('GPU2'), 'FreeBSD')
     assert.deepEqual((await hosts.list()).map((h) => [h.id, h.status]), [
-      ['local', 'unsupported'], ['ssh:GPU1', 'unsupported'], ['ssh:GPU2', 'unsupported'], ['ssh:cloud-gpu', 'unsupported'],
+      ['local', 'unsupported'], ['ssh:GPU1', 'ready'], ['ssh:GPU2', 'unsupported'], ['ssh:cloud-gpu', 'ready'],
     ])
   })
 
@@ -400,7 +415,7 @@ describe('hosts', () => {
   })
 
   test('never returns a non-ready host, including local by terminal id', async () => {
-    const { hosts, cli } = setup({ platform: 'win32' })
+    const { hosts, cli } = setup({ platform: 'freebsd' })
     cli.localTerminals = [{ handle: 'term_x', worktreePath: '/p' }]
     assert.equal(await hosts.matchFocus(focus('zzz', '', ['term_x'])), null)
     assert.equal(await hosts.matchFocus(focus('other')), null)

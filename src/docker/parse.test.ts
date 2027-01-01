@@ -105,6 +105,11 @@ describe('docker parsing', () => {
     assert.deepEqual(classifyFailure({ name: 'ps', code: 1, lines: ['{"a":1}', '', 'boom', 'more'] }), { kind: 'failed', message: 'boom' })
   })
 
+  test('a missing Windows named pipe is daemon-down', () => {
+    const line = 'failed to connect to the docker API at npipe:////./pipe/docker_engine; check if the path is correct and if the daemon is running: open //./pipe/docker_engine: The system cannot find the file specified.'
+    assert.equal(classifyFailure({ name: 'version', code: 1, lines: [line] }).kind, 'daemon-down')
+  })
+
   test('a failed message drops the daemon prefix before the 200-character cut, so the useful part survives', () => {
     const prefix = 'Error response from daemon: '
     const inUse = 'conflict: unable to remove repository reference "registry.example.com/platform-team/inference-gateway-service:2026.11.12-b4821"'

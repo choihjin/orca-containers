@@ -2748,3 +2748,33 @@ test('switching the Language setting redraws in place, keeping the selection, th
   assert.equal(drawnWords(v).some((word) => HANGUL.test(word)), false, drawnWords(v).join(' | '))
   clean(v)
 })
+
+test('on a local Windows host the terminal buttons are off and say why; an SSH host keeps them', async () => {
+  const windows: HostInfo[] = [{ id: 'local', label: 'This computer', kind: 'local', status: 'ready', terminals: false }, HOSTS[1]!]
+  const v = await openResources({
+    'hosts.list': () => ok({ hosts: windows }),
+    'docker.snapshot': ({ hostId }) =>
+      ok({ ...resourceSnap(hostId), containers: hostId === 'local' ? COMPOSE : [container(TRAINER, 'trainer', 'running')] }),
+  })
+  const note = { text: messages.en.noLocalTerminals }
+  const disabled = (testId: string) => v.find({ testId })?.disabled
+  await v.type(PULL_INPUT, 'redis:7', { replace: true })
+  assert.equal(v.find(PULL_BY_NAME)?.disabled, true)
+  assert.ok(v.find({ testId: 'pull-no-terminals' }), v.summary().join('\n'))
+  await v.selectItem(IMAGES, NGINX_LATEST)
+  assert.equal(disabled('pull'), true)
+  assert.equal(disabled('delete'), false)
+  await v.selectItem(CONTAINERS, WEB)
+  assert.deepEqual(enabled(v), ['stop', 'restart', 'logs'])
+  assert.ok(v.find({ testId: 'no-terminals' }))
+  await v.press({ testId: 'logs' })
+  assert.equal(disabled('logs-terminal'), true)
+  await v.selectItem(CONTAINERS, SHOP)
+  assert.deepEqual(projectEnabled(v), PROJECT_BUTTONS.filter((id) => id !== 'project-up'))
+  await v.select(HOST, 'ssh:GPU1')
+  await v.selectItem(CONTAINERS, TRAINER)
+  assert.deepEqual(enabled(v), ['stop', 'restart', 'logs', 'shell'])
+  assert.equal(v.find(note), null)
+  assert.equal(sent(v, 'docker.openTerminal').length + sent(v, 'docker.pullTerminal').length + sent(v, 'docker.composeUp').length, 0)
+  clean(v)
+})

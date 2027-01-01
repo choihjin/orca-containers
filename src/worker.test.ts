@@ -41,7 +41,7 @@ function remoteOutput(script: string, results: Record<string, { code: number; li
 
 type ExecCall = { file: string; args: string[]; input: string; timeoutMs: number; signal?: AbortSignal }
 
-function setup(results: Record<string, unknown> = {}, cliSetup?: (cli: FakeCli) => void, platform = 'darwin') {
+function setup(results: Record<string, unknown> = {}, cliSetup?: (cli: FakeCli) => void, platform = 'darwin', sshPath?: string) {
   const counts = { cli: 0, local: 0, sshExec: 0 }
   const runs: { deadline: number; hasSignal: boolean; argv: string[][] }[] = []
   const cli = new FakeCli()
@@ -71,6 +71,7 @@ function setup(results: Record<string, unknown> = {}, cliSetup?: (cli: FakeCli) 
     makeLocal: () => { counts.local++; return local },
     makeSshExec: () => { counts.sshExec++; return exec },
     platform,
+    ...(sshPath ? { sshPath } : {}),
     now: () => 1_000,
     randomHex: () => 'deadbeef',
   }
@@ -593,6 +594,17 @@ test('worker wires the ssh runner: an SSH snapshot reaches the injected exec as 
   assert.equal(call.signal instanceof AbortSignal, true)
   assert.equal(s.counts.sshExec, 1)
   assert.deepEqual(w.refusals, [])
+})
+
+test('on Windows an SSH snapshot runs the ssh.exe it was given, with the same arguments', async () => {
+  const ssh = 'C:\\Windows\\System32\\OpenSSH\\ssh.exe'
+  const s = setup({}, sshHost, 'win32', ssh)
+  const w = await mountWorker(s.module, { host: s.host })
+  const r = await w.request('docker.snapshot', { hostId: 'ssh:GPU1' }) as { ok: boolean }
+  assert.equal(r.ok, true, JSON.stringify(r))
+  assert.equal(s.execs[0]?.file, ssh)
+  assert.ok(s.execs[0]?.args.includes('BatchMode=yes'))
+  assert.deepEqual(s.execs[0]?.args.slice(-3), ['--', 'GPU1', 'sh -s'])
 })
 
 test('an SSH snapshot, action and logs open, type into, read or close no terminal', async () => {

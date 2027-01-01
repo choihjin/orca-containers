@@ -19,17 +19,23 @@ export function allowedActions(state: ContainerState): Allowed {
   }
 }
 
-// Only an unsupported host is marked, and it cannot be picked.
+// Only an unsupported host is marked, and it cannot be picked. A host that ssh reaches under another name shows that name,
+// so it is always in view which machine the actions go to: "GPU 1 (SSH: gpu-1)".
 export function hostOptions(hosts: readonly HostInfo[], lang: Lang = 'en'): { value: string; label: string; disabled?: boolean }[] {
   const m = messages[lang]
   return hosts.map((h) => {
     const ready = h.status === 'ready'
     const base = h.kind === 'local' && Object.hasOwn(m.localNames, h.label) ? m.localNames[h.label as keyof typeof m.localNames] : h.label
-    const parts = h.kind === 'local' ? [] : [m.ssh]
+    const parts = h.kind === 'local' ? [] : [h.sshName === undefined ? m.ssh : `${m.ssh}: ${h.sshName}`]
     if (!ready) parts.push(m.unsupported)
     const label = parts.length > 0 ? `${base} (${parts.join(', ')})` : base
     return ready ? { value: h.id, label } : { value: h.id, label, disabled: true }
   })
+}
+
+// Whether Shell, Open in terminal, Pull and Up can open a terminal on the host. The worker refuses them too.
+export function opensTerminals(hosts: readonly HostInfo[] | null, hostId: HostId): boolean {
+  return hosts?.find((h) => h.id === hostId)?.terminals !== false
 }
 
 export function nextHost(current: HostId | null, matched: HostId | null, follow: boolean, hosts: readonly HostInfo[]): HostId | null {

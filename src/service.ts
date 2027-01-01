@@ -4,7 +4,7 @@ import type {
 import type { Anchor, Hosts, NoAnchor } from './hosts'
 import type { LocalRunner } from './local/runner'
 import { CliError, type OrcaCli } from './remote/orca-cli'
-import { kernelKey, type KeyValueStore, type SshRunner } from './remote/ssh'
+import { kernelKey, sshHostName, type KeyValueStore, type SshRunner } from './remote/ssh'
 import {
   actionCommand, composeCommand, composeLabelsCommand, composeUpArgv, InvalidInputError, isComposeAction, isComposeProject, logsCommand, pullArgv,
   removeCommand, SNAPSHOT_COMMANDS, terminalArgv, type ComposeTarget, type DockerCommand,
@@ -17,6 +17,8 @@ export type ServiceDeps = {
   hosts: Hosts; local: LocalRunner; ssh: SshRunner; cli: OrcaCli; now: () => number; log?: (message: string) => void
   /** Read only: the kernel each SSH host last reported (the ssh runner writes it). */
   storage: Pick<KeyValueStore, 'get'>
+  /** This computer runs Windows: its Compose projects may be at Windows paths. */
+  windows?: boolean
   /** Resolves with the id of the terminal it created. */
   openLocalTerminal: (o: { workspaceId: string; title: string; command: string }) => Promise<string>
 }
@@ -47,6 +49,8 @@ const MESSAGE: Record<'unsupported' | NoAnchor['missing'], string> = {
   unreachable: 'Orca could not reach this host.',
   'no-workspace': 'This host has no workspace.',
 }
+
+const NO_LOCAL_TERMINALS = 'Terminals on this Windows computer are not supported yet.'
 
 const fail = (kind: Problem['kind'], message: string): { ok: false; problem: Problem } => ({ ok: false, problem: { kind, message } })
 // Builds a command or an argv: a bad value (InvalidInputError) is invalid and runs nothing; any other throw propagates.
@@ -102,13 +106,22 @@ function answerLines(lines: readonly string[]): string[] {
 
 export function createService(deps: ServiceDeps): Service {
   const { hosts, local, ssh, cli } = deps
+  const windowsPaths = (hostId: HostId): boolean => deps.windows === true && envOf(hostId) === null
 
   // Unknown host -> invalid; unsupported -> unsupported. Nothing else: Orca's workspace listing of an SSH host does
   // not stop a request, ssh answers for itself. This Mac is known from the platform alone; an SSH id needs the host
   // list (one lookup: a failing CLI listing is not cached, so each one asks again).
   async function readyHost(hostId: HostId): Promise<Result<null>> {
-    const info = envOf(hostId) === null ? hosts.localHost() : (await hosts.list()).find((h) => h.id === hostId)
+    const env = envOf(hostId)
+    const all = env === null ? [hosts.localHost()] : await hosts.list()
+    const info = all.find((h) => h.id === hostId)
     if (!info) return fail('invalid', 'Unknown host.')
+    // A rewritten name that another host also has would reach that host's machine: refused, never guessed.
+    const sshName = env === null ? null : sshHostName(env)
+    if (sshName !== null && sshName !== env) {
+      const other = all.find((h) => h.id !== hostId && h.kind === 'ssh' && sshHostName(envOf(h.id) ?? '')?.toLowerCase() === sshName)
+      if (other) return fail('ssh-failed', `"${cleanLabel(info.label, 80)}" and "${cleanLabel(other.label, 80)}" both use the ssh host name "${sshName}". Rename one of them in Orca.`)
+    }
     return info.status === 'ready' ? { ok: true, value: null } : fail('unsupported', MESSAGE.unsupported)
   }
 
@@ -207,7 +220,7 @@ export function createService(deps: ServiceDeps): Service {
   async function composeTargetOf(hostId: HostId, project: string, lookup: DockerCommand, options: RunOptions): Promise<Result<ComposeTarget>> {
     const ran = await runOne(hostId, lookup, options)
     if (!ran.ok) return ran
-    const target = parseComposeTarget(project, ran.value)
+    const target = parseComposeTarget(project, ran.value, windowsPaths(hostId))
     return 'kind' in target ? { ok: false, problem: target } : { ok: true, value: target }
   }
 
@@ -221,6 +234,7 @@ export function createService(deps: ServiceDeps): Service {
   ): Promise<Result<Opened>> {
     const host = await readyHost(hostId)
     if (!host.ok) return host
+    if (envOf(hostId) === null && hosts.localHost().terminals === false) return fail('failed', NO_LOCAL_TERMINALS)
     const resolved = await anchorOf(hostId, focus)
     if (!resolved.ok) return resolved
     const anchor = resolved.value
@@ -306,7 +320,7 @@ export function createService(deps: ServiceDeps): Service {
       if (!lookup.ok) return lookup
       const target = await composeTargetOf(hostId, project, lookup.value, options)
       if (!target.ok) return target
-      const command = checked(() => composeCommand(target.value, action))
+      const command = checked(() => composeCommand(target.value, action, windowsPaths(hostId)))
       if (!command.ok) return command
       const ran = await runOne(hostId, command.value, options, composeFailure)
       return ran.ok ? { ok: true, value: { done: true } } : ran

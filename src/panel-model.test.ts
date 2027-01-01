@@ -33,6 +33,9 @@ test('host options mark and disable only unsupported hosts', () => {
     { value: 'ssh:old', label: 'old (SSH, unsupported)', disabled: true },
   ])
   assert.deepEqual(hostOptions([host('local', 'Mac', 'unsupported')]), [{ value: 'local', label: 'Mac (unsupported)', disabled: true }])
+  // The name ssh is given is shown when it is another one.
+  assert.deepEqual(hostOptions([{ ...host('ssh:GPU 1', 'GPU 1', 'ready'), sshName: 'gpu-1' }, { ...host('ssh:B 2', 'B 2', 'unsupported'), sshName: 'b-2' }]).map((o) => o.label),
+    ['GPU 1 (SSH: gpu-1)', 'B 2 (SSH: b-2, unsupported)'])
   // The local host's own label: "This Mac" on macOS, "This computer" on Linux.
   assert.deepEqual(hostOptions([host('local', 'This computer', 'ready')]), [{ value: 'local', label: 'This computer' }])
   // In Korean the local host's own names read 이 Mac / 이 컴퓨터; SSH host names stay as they are.
@@ -131,7 +134,7 @@ test('log text strips ANSI escapes', () => {
 
 test('problem copy', () => {
   const expected: Record<Exclude<ProblemKind, 'invalid' | 'failed' | 'ssh-failed' | 'startup-shell'>, [string, string]> = {
-    unsupported: ['Not supported here', 'This version supports Orca on macOS or Linux, with Linux or macOS SSH hosts.'],
+    unsupported: ['Not supported here', 'This version supports Orca on macOS, Linux or Windows, with Linux or macOS SSH hosts.'],
     unreachable: ['Host unreachable', 'Orca could not reach this host. Check its SSH connection in Orca.'],
     'no-workspace': ['No workspace on this host', 'Open a workspace on this host in Orca first.'],
     'docker-missing': ['Docker CLI not found', 'Install the docker command on this host.'],
@@ -483,7 +486,7 @@ test('shownKey: whether the trees draw an item for this filter', () => {
 // Korean: the same functions with `ko`; what Docker, ssh and the worker say stays as it came.
 test('problem copy in Korean: fixed titles and descriptions, the message as it came for invalid, failed, ssh-failed and startup-shell', () => {
   const expected: Record<Exclude<ProblemKind, 'invalid' | 'failed' | 'ssh-failed' | 'startup-shell'>, [string, string]> = {
-    unsupported: ['여기서는 지원하지 않습니다', '이 버전은 macOS·Linux의 Orca와 Linux·macOS SSH 호스트를 지원합니다.'],
+    unsupported: ['여기서는 지원하지 않습니다', '이 버전은 macOS·Linux·Windows의 Orca와 Linux·macOS SSH 호스트를 지원합니다.'],
     unreachable: ['호스트에 연결할 수 없습니다', 'Orca가 이 호스트에 연결하지 못했습니다. Orca에서 이 호스트의 SSH 연결을 확인하세요.'],
     'no-workspace': ['이 호스트에 워크스페이스가 없습니다', '먼저 Orca에서 이 호스트의 워크스페이스를 여세요.'],
     'docker-missing': ['Docker CLI를 찾을 수 없습니다', '이 호스트에 docker 명령을 설치하세요.'],

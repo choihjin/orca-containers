@@ -6,7 +6,7 @@ import { isImageRef } from './docker/commands'
 import { messages, resolveLang, type Lang, type Messages } from './i18n'
 import {
   allowedActions, containerDetails, containerTree, dueForRefresh, hostOptions, imageTree, logRefreshMs, logText, networkTree, nextHost,
-  problemCopy, projectDetails, refreshMs, rejectionProblem, resourceDetails, resourceKindOf, runningCount, shownKey, volumeTree, type Allowed,
+  opensTerminals, problemCopy, projectDetails, refreshMs, rejectionProblem, resourceDetails, resourceKindOf, runningCount, shownKey, volumeTree, type Allowed,
   type ProjectDetails, type ResourceDetails,
 } from './panel-model'
 import {
@@ -582,6 +582,7 @@ function detailsCard(view: HostView, container: ContainerRow): OrcaNode {
   const m = messages[lang]
   const busy = read(working)
   const allowed = allowedActions(container.state)
+  const terminals = opensTerminals(read(hostList), view.hostId)
   const can = (name: keyof Allowed) => !busy && allowed[name]
   const act = (action: ContainerAction) => () => void containerAction(view.hostId, action, container.id)
   const terminal = (kind: TerminalKind) => () => void openTerminal(view.hostId, kind, container.id, container.name)
@@ -602,11 +603,12 @@ function detailsCard(view: HostView, container: ContainerRow): OrcaNode {
             <Button key="stop" size="sm" icon="stop" disabled={!can('stop')} onPress={act('stop')}>{m.stop}</Button>
             <Button key="restart" size="sm" icon="refresh" disabled={!can('restart')} onPress={act('restart')}>{m.restart}</Button>
             <Button key="logs" size="sm" icon="file-text" disabled={!can('logs')} onPress={showLogs}>{m.logs}</Button>
-            <Button key="shell" size="sm" icon="terminal" disabled={!can('shell')} onPress={terminal('shell')}>{m.shell}</Button>
+            <Button key="shell" size="sm" icon="terminal" disabled={!terminals || !can('shell')} onPress={terminal('shell')}>{m.shell}</Button>
             <Button key="delete" size="sm" icon="delete" tone="danger" variant="outline" disabled={!can('remove')} onPress={askDelete}>{m.delete}</Button>
           </Toolbar>
           {busy ? <Spinner label={m.working} /> : null}
         </Row>
+        {terminals ? null : <Text key="no-terminals" muted size="sm">{m.noLocalTerminals}</Text>}
         {opened === null ? null : <Text muted size="sm">{opened}</Text>}
         {pending === null ? null : deleteQuestion(pending, m.removeContainer, busy)}
         {actionCallout(problem, 'action-problem')}
@@ -632,7 +634,7 @@ function resourceCard(view: HostView, details: ResourceDetails): OrcaNode {
         <Row gap="sm" align="center" wrap>
           <Toolbar label={m.resourceActions[kind]}>
             {pullRef === null ? null : (
-              <Button key="pull" size="sm" icon="download" disabled={busy} onPress={() => void pullImage(view.hostId, key, pullRef)}>{m.pull}</Button>
+              <Button key="pull" size="sm" icon="download" disabled={busy || !opensTerminals(read(hostList), view.hostId)} onPress={() => void pullImage(view.hostId, key, pullRef)}>{m.pull}</Button>
             )}
             <Button key="delete" size="sm" icon="delete" tone="danger" variant="outline" disabled={busy || removeBlocked !== null}
               onPress={askDelete}>{m.delete}</Button>
@@ -670,6 +672,7 @@ function projectCard(view: HostView, project: ProjectDetails): OrcaNode {
   const m = messages[uiLang()]
   const busy = read(working)
   const { key, name } = project
+  const terminals = opensTerminals(read(hostList), view.hostId)
   // Down never goes out on one press: only confirmDelete sends it.
   const act = (action: Exclude<ComposeAction, 'down'>) => () => void projectAction(view.hostId, key, action)
   const askDown = () => set(pendingDelete, { hostId: view.hostId, id: key, name, kind: 'project', ref: name })
@@ -686,11 +689,12 @@ function projectCard(view: HostView, project: ProjectDetails): OrcaNode {
             <Button key="project-start" size="sm" icon="play" disabled={busy || !project.canStart} onPress={act('start')}>{m.start}</Button>
             <Button key="project-stop" size="sm" icon="stop" disabled={busy || !project.canStop} onPress={act('stop')}>{m.stop}</Button>
             <Button key="project-restart" size="sm" icon="refresh" disabled={busy || !project.canStop} onPress={act('restart')}>{m.restart}</Button>
-            <Button key="project-up" size="sm" icon="upload" disabled={busy} onPress={() => void composeUp(view.hostId, key)}>{m.up}</Button>
+            <Button key="project-up" size="sm" icon="upload" disabled={busy || !terminals} onPress={() => void composeUp(view.hostId, key)}>{m.up}</Button>
             <Button key="project-down" size="sm" icon="delete" tone="danger" variant="outline" disabled={busy} onPress={askDown}>{m.down}</Button>
           </Toolbar>
           {busy ? <Spinner label={m.working} /> : null}
         </Row>
+        {terminals ? null : <Text key="no-terminals" muted size="sm">{m.noLocalTerminals}</Text>}
         {opened === null ? null : <Text muted size="sm">{opened}</Text>}
         {pending === null ? null : downQuestion(name, busy)}
         {actionCallout(problem, 'action-problem')}
@@ -728,7 +732,7 @@ function logSection(view: HostView, container: ContainerRow, logs: LogView): Orc
         <Row gap="xs" align="center">
           <IconButton key="refresh-logs" icon="refresh" label={m.refreshLogs} size="sm" variant="ghost" disabled={logs.loading}
             onPress={() => void refreshLogs()} />
-          <Button key="logs-terminal" size="sm" variant="ghost" icon="terminal" disabled={busy}
+          <Button key="logs-terminal" size="sm" variant="ghost" icon="terminal" disabled={busy || !opensTerminals(read(hostList), view.hostId)}
             onPress={() => void openTerminal(view.hostId, 'logs', container.id, container.name)}>{m.openInTerminal}</Button>
           <IconButton key="close-logs" icon="close" label={m.closeLogs} size="sm" variant="ghost" onPress={closeLogs} />
         </Row>
@@ -785,6 +789,7 @@ function pullRow(view: HostView): OrcaNode {
   const text = read(pullText)
   const invalid = read(pullInvalid)
   const own = ownedBy(view.hostId, PULL_ROW)
+  const terminals = opensTerminals(read(hostList), view.hostId)
   const problem = own(read(actionProblem))
   const opened = noteText(own(read(openedNote)), m)
   return (
@@ -793,9 +798,10 @@ function pullRow(view: HostView): OrcaNode {
         {/* The placeholder is an example image name, the same in every language. */}
         <Input key="pull-ref" label={m.imageToPull} labelHidden placeholder="nginx:latest" value={text} invalid={invalid}
           onChange={changePullText} />
-        <Button key="pull-by-name" size="sm" icon="download" disabled={read(working) || text.trim() === ''}
+        <Button key="pull-by-name" size="sm" icon="download" disabled={!terminals || read(working) || text.trim() === ''}
           onPress={() => pullByName(view.hostId)}>{m.pull}</Button>
       </Row>
+      {terminals ? null : <Text key="pull-no-terminals" muted size="sm">{m.noLocalTerminals}</Text>}
       {invalid ? <Text key="pull-error" tone="danger" size="sm">{m.notAnImage}</Text> : null}
       {opened === null ? null : <Text key="pull-opened" muted size="sm">{opened}</Text>}
       {actionCallout(problem, 'pull-problem')}

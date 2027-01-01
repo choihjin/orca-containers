@@ -96,6 +96,8 @@ const COMPOSE_PROJECT = /^[a-z0-9][a-z0-9_-]{0,62}$/
 // C0 and C1 controls, DEL, the backslash (fish reads `\'` inside single quotes as an escape, so it could end the quotes
 // of the typed Up command) and the Unicode line and paragraph separators.
 const UNSAFE_PATH_CHAR = /[\x00-\x1f\x7f-\x9f\\\u2028\u2029]/
+// A Windows drive path or a \\server\share path, without the characters Windows does not allow in one (so no quote either).
+const WINDOWS_PATH = /^(?:[A-Za-z]:[\\/]|\\\\[^\\/])[^\x00-\x1f\x7f-\x9f\u2028\u2029<>:"|?*]*$/
 const COMPOSE_PATH_MAX = 1024
 export const COMPOSE_FILES_MAX = 16
 export const COMPOSE_TIMEOUT_SECONDS = 55
@@ -113,7 +115,10 @@ export function isComposeAction(value: unknown): value is ComposeAction {
 
 // A working directory or a config file as Compose recorded it: absolute (so never an option), at most 1024 characters,
 // none of UNSAFE_PATH_CHAR (so never a second line, or a way out of the quotes, in a typed command).
-export function isComposePath(path: string): boolean {
+// `windows`: a Windows path is good too. Only for docker on a local Windows host, which gets it as one argument without a
+// shell; never for an SSH host or a typed command.
+export function isComposePath(path: string, windows = false): boolean {
+  if (windows && path.length <= COMPOSE_PATH_MAX && WINDOWS_PATH.test(path)) return true
   return path.startsWith('/') && path.length <= COMPOSE_PATH_MAX && !UNSAFE_PATH_CHAR.test(path)
 }
 
@@ -125,19 +130,20 @@ export function composeLabelsCommand(memberId: string): DockerCommand {
   return { name: 'labels', argv: ['inspect', '--format', '{{json .Config.Labels}}', memberId] }
 }
 
-function composeBase(target: ComposeTarget): string[] {
+function composeBase(target: ComposeTarget, windows = false): string[] {
   if (!isComposeProject(target.project)) throw new InvalidInputError('Invalid Compose project name')
-  if (!isComposePath(target.dir)) throw new InvalidInputError('Invalid Compose project directory')
+  if (!isComposePath(target.dir, windows)) throw new InvalidInputError('Invalid Compose project directory')
   const { files } = target
-  if (files.length < 1 || files.length > COMPOSE_FILES_MAX || !files.every(isComposePath)) throw new InvalidInputError('Invalid Compose file list')
+  if (files.length < 1 || files.length > COMPOSE_FILES_MAX || !files.every((file) => isComposePath(file, windows))) throw new InvalidInputError('Invalid Compose file list')
   return ['compose', '--project-directory', target.dir, '-p', target.project, ...files.flatMap((file) => ['-f', file])]
 }
 
 // One compose command for the whole project, in the panel, with a 55 s limit. Down keeps volumes and images
 // (never -v, --volumes or --rmi).
-export function composeCommand(target: ComposeTarget, action: ComposeAction): DockerCommand {
+// `windows`: see isComposePath.
+export function composeCommand(target: ComposeTarget, action: ComposeAction, windows = false): DockerCommand {
   if (!isComposeAction(action)) throw new InvalidInputError('Invalid Compose action')
-  return { name: 'compose', argv: [...composeBase(target), COMPOSE_VERB[action]], timeoutSeconds: COMPOSE_TIMEOUT_SECONDS }
+  return { name: 'compose', argv: [...composeBase(target, windows), COMPOSE_VERB[action]], timeoutSeconds: COMPOSE_TIMEOUT_SECONDS }
 }
 
 // Up runs in an Orca terminal: it may pull or build for longer than any panel request.

@@ -69,9 +69,9 @@ Start, Stop, Restart, Up, Down을 쓸 수 있습니다. 행은 클릭할 때마�
 
 ## 필요한 것
 
-- macOS 또는 Linux의 Orca 1.4.255 이상. Linux에서는 이 문서의 "이 Mac"을 패널이 "This computer"(한국어 화면에서는 "이 컴퓨터")로 부르고, 플러그인은
+- macOS, Linux 또는 Windows의 Orca 1.4.255 이상. Linux와 Windows에서는 이 문서의 "이 Mac"을 패널이 "This computer"(한국어 화면에서는 "이 컴퓨터")로 부릅니다. Linux에서 플러그인은
   Orca CLI를 `orca-ide`(Orca가 `ORCA_CLI_COMMAND`를 주면 그것)로 실행합니다. Linux에서 그냥 `orca`는 보통 GNOME 화면
-  낭독기라서 쓰지 않습니다.
+  낭독기라서 쓰지 않습니다. Windows는 [Windows](#windows)를 참고하세요.
 - 이 Mac과, 사용할 SSH 호스트마다 `docker` 설치
 - Compose 기능에는 그 호스트의 Docker Compose v2(`docker compose`)가 필요합니다
 - Orca의 SSH 호스트 기능으로 추가한 Linux 또는 macOS 호스트. Mac 호스트는 그 Mac에서 Docker Desktop이 실행 중이어야
@@ -79,10 +79,39 @@ Start, Stop, Restart, Up, Down을 쓸 수 있습니다. 행은 클릭할 때마�
 - SSH 호스트마다 이 Mac의 `~/.ssh/config`에 Orca 호스트 이름과 똑같은 `Host` 항목. 그 항목은 프롬프트 없이 키로
   로그인해야 합니다(예: ssh-agent에 올린 키). 확인하려면 이 Mac의 터미널에서
   `ssh -o BatchMode=yes <호스트 이름> true`를 실행해 보세요. 오류 없이 끝나야 합니다. 호스트 이름은 영문자, 숫자,
-  `.`, `_`, `-`로 이루어지고 첫 글자가 영문자나 숫자여야 합니다. 그 밖의 이름은 ssh로 쓸 수 없습니다.
+  `.`, `_`, `-`로 이루어지고 첫 글자가 영문자나 숫자여야 합니다. 공백이나 악센트가 붙은
+  라틴 문자가 있는 이름은 단순한 이름으로 바꿔 쓰므로, `Host` 항목도 그 이름이어야 합니다(`Máy Đà Lạt` → `may-da-lat`).
+  호스트 목록에 `Máy Đà Lạt (SSH: may-da-lat)`처럼 그 이름이 표시되니, 원하는 컴퓨터가 맞는지 확인하세요.
+  그 밖의 이름이나, 바꾼 이름이 다른 호스트와 겹치는 호스트는 ssh로 쓸 수 없습니다.
 - 목록, 동작(삭제와 Compose 동작 포함), 패널 안의 로그에는 이 ssh 로그인만 있으면 됩니다. SSH 호스트에서 Shell,
   **Open in terminal**, Pull, Compose Up을 쓰려면 Orca에 그 호스트의 워크스페이스가 있고, 그 호스트에 대한 Orca 자체
   연결도 있어야 합니다.
+
+## Windows
+
+Windows의 Orca에서는 SSH 호스트와 이 컴퓨터의 docker를 관리할 수 있습니다.
+
+1. Orca에서 원격 호스트를 SSH 호스트(`ssh-tunnel` 연결을 쓰는 Orca environment)로 추가합니다.
+   `my-server`처럼 단순한 이름이 좋습니다(다른 이름은 [필요한 것](#필요한-것) 참고).
+2. `%USERPROFILE%\.ssh\config`에 똑같은 이름의 `Host` 항목을 추가합니다. 입력이 필요 없는 키를 써야 합니다.
+
+   ```text
+   Host my-server
+     HostName 192.0.2.10
+     User me
+     IdentityFile ~/.ssh/id_ed25519
+   ```
+
+3. PowerShell에서 `ssh my-server`를 한 번 실행해 호스트 키를 수락합니다. 그다음 `ssh -o BatchMode=yes my-server true`가
+   오류 없이 끝나야 합니다.
+
+원격 호스트의 사용자는 Docker를 쓸 수 있어야 합니다. 그곳에서 `sudo` 없이 `docker ps`가 되어야 합니다.
+
+- 플러그인은 `orca.exe`, `ssh.exe`, `docker.exe`를 cmd나 PowerShell을 거치지 않고 직접 실행합니다. ssh는 Windows에 들어 있는
+  OpenSSH를 쓰고, 없으면 PATH의 `ssh.exe`를 씁니다. docker는 PATH의 `docker.exe`를 쓰고, 없으면 Docker Desktop의 것을 씁니다.
+  PATH의 네트워크 공유는 마지막에 찾습니다.
+- **이 컴퓨터에서는 Shell, Open in terminal, Pull, Compose Up이 꺼져 있습니다**([아직 지원하지 않는 것](#아직-지원하지-않는-것) 참고).
+  SSH 호스트에서는 쓸 수 있습니다.
 
 ## 설치
 
@@ -94,6 +123,8 @@ https://github.com/choihjin/orca-containers#v0.5.2
 ```
 
 터미널에서는 `orca plugin install choihjin/orca-containers@v0.5.2`으로도 설치할 수 있습니다(Linux에서는 `orca-ide plugin install …`).
+
+로컬 사본(예: Windows 지원 버전)을 시험하려면 `orca plugin dev load <폴더>`를 실행하세요.
 
 Orca는 실행 전에 플러그인이 요청하는 권한을 보여 줍니다. 확인한 뒤 켜세요.
 
@@ -160,9 +191,8 @@ Orca는 실행 전에 플러그인이 요청하는 권한을 보여 줍니다. �
 
 ## 아직 지원하지 않는 것
 
-- **Windows의 Orca.** Windows 기기로 확인할 수 있을 때 만듭니다. 그곳의 Orca CLI는 `orca.cmd`인데, Node는 이를
-  셸 없이 실행하지 못합니다. Shell 명령의 따옴표 규칙도 cmd, PowerShell, WSL마다 다릅니다. 어느 쪽이든 틀리면 값이
-  다른 명령으로 실행될 수 있어서, 시험할 수 있을 때까지 미룹니다.
+- **로컬 Windows 컴퓨터의 터미널.** 입력할 명령의 따옴표 규칙이 cmd, PowerShell, WSL마다 다릅니다. 틀리면 값이 다른
+  명령으로 실행될 수 있어서, Shell, Open in terminal, Pull, Compose Up은 당분간 꺼 둡니다.
 - **1.4.255보다 오래된 Orca.** 이 플러그인이 쓰는 패널·설정 API는 Orca 1.4.246부터 있습니다. 하지만 패널
   컴포넌트와 Orca CLI 동작이 정확히 어느 버전부터 있는지는 문서에 없고, 시험할 옛 Orca도 없었습니다. 그래서 요구
   버전을 1.4.255로 유지합니다.
