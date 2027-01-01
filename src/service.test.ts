@@ -39,7 +39,7 @@ const okResults = (): CommandResult[] => [
 ]
 
 // The kernel the last ssh run stored for host A: Linux unless a test says otherwise (null: none stored yet).
-function setup(opts: { sshNames?: string[]; localTerminals?: false; status?: HostStatus; anchor?: Anchor | NoAnchor; kernel?: string | null } = {}) {
+function setup(opts: { windows?: boolean; sshNames?: string[]; localTerminals?: false; status?: HostStatus; anchor?: Anchor | NoAnchor; kernel?: string | null } = {}) {
   const calls: string[] = []
   const log = {
     localRuns: [] as { commands: readonly DockerCommand[]; options: unknown }[],
@@ -118,7 +118,7 @@ function setup(opts: { sshNames?: string[]; localTerminals?: false; status?: Hos
     },
   } as unknown as OrcaCli
   const service = createService({
-    hosts, local, ssh, cli, storage, now: () => 4242, log: (m) => { log.logs.push(m) },
+    hosts, local, ssh, cli, storage, now: () => 4242, log: (m) => { log.logs.push(m) }, windows: opts.windows,
     async openLocalTerminal(o) { calls.push('openLocalTerminal'); log.localTerminals.push(o); return 'local_term' },
   })
   return {
@@ -295,6 +295,23 @@ describe('service', () => {
     assert.equal((await t.service.snapshot('ssh:GPU-1', OPTIONS)).ok, true)
     assert.equal((await t.service.snapshot('ssh:Đá', OPTIONS)).ok, true)
     assert.deepEqual(t.log.sshRuns.map((run) => run.env), ['GPU-1', 'Đá'])
+  })
+
+  test('on Windows a local Compose project may be at a Windows path; an SSH host\'s never, nor a local one elsewhere', async () => {
+    const dir = 'C:\\my shop', file = 'C:\\my shop\\compose.yml'
+    const labels: CommandResult = { name: 'labels', code: 0, lines: [labelsLine({
+      'com.docker.compose.project.working_dir': dir, 'com.docker.compose.project.config_files': file })] }
+    const answers = byName({ labels, compose: COMPOSE_OK })
+    const t = setup({ windows: true })
+    t.setLocal(answers)
+    t.setSsh((commands) => ({ ok: true, value: answers(commands) }))
+    assert.deepEqual(await t.service.composeAction('local', 'shop', MEMBER, 'down', OPTIONS), { ok: true, value: { done: true } })
+    assert.deepEqual(t.log.localRuns.at(-1)?.commands[0]?.argv, ['compose', '--project-directory', dir, '-p', 'shop', '-f', file, 'down'])
+    assert.equal((await t.service.composeAction('ssh:A', 'shop', MEMBER, 'down', OPTIONS)).ok, false)
+    assert.deepEqual(t.log.sshRuns.map((run) => run.commands.map((c) => c.name)), [['labels']])
+    const mac = setup()
+    mac.setLocal(answers)
+    assert.equal((await mac.service.composeAction('local', 'shop', MEMBER, 'down', OPTIONS)).ok, false)
   })
 
   test('an unknown host id is invalid', async () => {

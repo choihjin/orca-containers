@@ -104,8 +104,8 @@ export function buildSnapshot(hostId: HostId, takenAt: number, results: readonly
 // The answer of `docker inspect --format '{{json .Config.Labels}}' <member>`: one JSON object (a label value with a
 // newline stays on its line, escaped). It must name the requested project exactly and record an absolute working
 // directory and 1 to 16 absolute config files, none over 1024 characters or with a control character. Lines that are
-// not a JSON object (warnings) are ignored.
-export function parseComposeTarget(project: string, lines: readonly string[]): ComposeTarget | Problem {
+// not a JSON object (warnings) are ignored. `windows`: see isComposePath.
+export function parseComposeTarget(project: string, lines: readonly string[], windows = false): ComposeTarget | Problem {
   const notMember: Problem = { kind: 'failed', message: `This container is not part of Compose project ${cleanLabel(project, 63)}` }
   const objects = parseRows(lines)
   const labels = objects.length === 1 ? objects[0] : undefined
@@ -113,8 +113,8 @@ export function parseComposeTarget(project: string, lines: readonly string[]): C
   const noFiles: Problem = { kind: 'failed', message: "Compose did not record where this project's files are" }
   const dir = labels['com.docker.compose.project.working_dir']
   const joined = labels['com.docker.compose.project.config_files']
-  if (typeof dir !== 'string' || typeof joined !== 'string' || !isComposePath(dir)) return noFiles
+  if (typeof dir !== 'string' || typeof joined !== 'string' || !isComposePath(dir, windows)) return noFiles
   const files = joined.split(',')
-  if (files.length > COMPOSE_FILES_MAX || !files.every(isComposePath)) return noFiles
+  if (files.length > COMPOSE_FILES_MAX || !files.every((file) => isComposePath(file, windows))) return noFiles
   return { project, dir, files }
 }

@@ -33,6 +33,9 @@ test('host options mark and disable only unsupported hosts', () => {
     { value: 'ssh:old', label: 'old (SSH, unsupported)', disabled: true },
   ])
   assert.deepEqual(hostOptions([host('local', 'Mac', 'unsupported')]), [{ value: 'local', label: 'Mac (unsupported)', disabled: true }])
+  // The name ssh is given is shown when it is another one.
+  assert.deepEqual(hostOptions([{ ...host('ssh:GPU 1', 'GPU 1', 'ready'), sshName: 'gpu-1' }, { ...host('ssh:B 2', 'B 2', 'unsupported'), sshName: 'b-2' }]).map((o) => o.label),
+    ['GPU 1 (SSH: gpu-1)', 'B 2 (SSH: b-2, unsupported)'])
   // The local host's own label: "This Mac" on macOS, "This computer" on Linux.
   assert.deepEqual(hostOptions([host('local', 'This computer', 'ready')]), [{ value: 'local', label: 'This computer' }])
   // In Korean the local host's own names read 이 Mac / 이 컴퓨터; SSH host names stay as they are.

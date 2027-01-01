@@ -169,6 +169,22 @@ describe('docker commands', () => {
       }
     })
 
+    test('a Windows path is good only when asked for, and never in the typed Up command', () => {
+      const good = ['C:\\shop', 'c:/shop/compose.yml', 'D:\\a b\\$(id);x\\compose.yml', '\\\\wsl.localhost\\Ubuntu\\srv\\shop', '/srv/shop']
+      for (const path of good) assert.equal(isComposePath(path, true), true, path)
+      for (const path of good.slice(0, 4)) assert.equal(isComposePath(path), false, path)
+      for (const bad of ['', 'C:', 'C:shop', 'shop\\x', '\\shop', '-v', 'C:\\a"b', 'C:\\a\nb', 'C:\\a|b', 'C:\\a:b', '\\\\?\\C:\\x', `C:\\${'a'.repeat(1022)}`, '/a\\b']) {
+        assert.equal(isComposePath(bad, true), false, JSON.stringify(bad))
+      }
+      const target = { project: 'shop', dir: 'C:\\my shop', files: ['C:\\my shop\\compose.yml', 'C:\\my shop\\gpu.yml'] }
+      assert.deepEqual(composeCommand(target, 'stop', true).argv,
+        ['compose', '--project-directory', 'C:\\my shop', '-p', 'shop', '-f', 'C:\\my shop\\compose.yml', '-f', 'C:\\my shop\\gpu.yml', 'stop'])
+      refuses(() => composeCommand(target, 'stop'), 'not on Windows')
+      refuses(() => composeUpArgv(target), 'typed')
+      // Every file is checked, not only the first.
+      refuses(() => composeCommand({ project: 'shop', dir: '/srv', files: ['/srv/a.yml', 'C:\\b.yml'] }, 'stop'), 'second file')
+    })
+
     test('the labels lookup is a fixed inspect of one member container', () => {
       const id = 'f'.repeat(64)
       assert.deepEqual(composeLabelsCommand(id), { name: 'labels', argv: ['inspect', '--format', '{{json .Config.Labels}}', id] })

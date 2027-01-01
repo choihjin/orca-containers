@@ -98,6 +98,16 @@ describe('hosts', () => {
     assert.deepEqual(linux.hosts.localHost(), { id: 'local', label: 'This computer', kind: 'local', status: 'ready' })
   })
 
+  test('a host ssh reaches under another name carries that name', async () => {
+    const { hosts, cli } = setup()
+    cli.environments = ['GPU1', 'GPU 1', 'a;b']
+    assert.deepEqual((await hosts.list()).slice(1), [
+      { id: 'ssh:GPU1', label: 'GPU1', kind: 'ssh', status: 'ready' },
+      { id: 'ssh:GPU 1', label: 'GPU 1', kind: 'ssh', status: 'ready', sshName: 'gpu-1' },
+      { id: 'ssh:a;b', label: 'a;b', kind: 'ssh', status: 'ready' },
+    ])
+  })
+
   test('on Windows every host is ready, and only the local one opens no terminal', async () => {
     const { hosts } = setup({ platform: 'win32' })
     assert.deepEqual((await hosts.list()).map((h) => [h.id, h.status, h.terminals]), [

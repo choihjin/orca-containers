@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { composeCommand, composeLabelsCommand, type DockerCommand } from '../docker/commands'
-import { createLocalRunner, createMergedOutput, execResultFromError, LOCAL_TIMEOUT_MS, nodeLocalDeps, runMerged, type LocalDeps, type LocalExec } from './runner'
+import { createLocalRunner, createMergedOutput, execResultFromError, LOCAL_TIMEOUT_MS, nodeLocalDeps, runMerged, timedExists, type LocalDeps, type LocalExec } from './runner'
 import { sshScript } from '../remote/script'
 
 const PS: DockerCommand = { name: 'ps', argv: ['ps'] }
@@ -44,6 +44,32 @@ test('looks in the given candidates instead of the POSIX ones', async () => {
   const t = setup({ candidates: ['C:\\x\\docker.exe', docker], existing: ['/usr/bin/docker', docker] })
   await t.runner.run([PS], { deadline: 100_000 })
   assert.deepEqual(t.calls.map((c) => c.file), [docker])
+})
+
+test('a path that does not answer counts as missing after the limit, and is looked at once at a time', async () => {
+  const looks: string[] = []
+  const exists = timedExists(20, (path) => {
+    looks.push(path)
+    return path === 'slow' ? new Promise(() => {}) : path === 'there' ? Promise.resolve() : Promise.reject(new Error('ENOENT'))
+  })
+  assert.deepEqual(await Promise.all([exists('slow'), exists('slow'), exists('there'), exists('gone')]), [false, false, true, false])
+  assert.equal(await exists('slow'), false)
+  assert.equal(await exists('there'), true)
+  assert.deepEqual(looks, ['slow', 'there', 'gone', 'there'])
+})
+
+test('looking for docker stops at its own limit and is a timeout, not a missing docker; the next run looks again', async () => {
+  let now = 0
+  let answer = false
+  const deps: LocalDeps = {
+    exec: async () => ok(''), candidates: Array.from({ length: 10 }, (_, i) => `Z:\\${i}\\docker.exe`),
+    exists: async () => { now += 1_000; return answer }, loginShellWhich: async () => null, now: () => now,
+  }
+  const runner = createLocalRunner(deps)
+  assert.deepEqual(await runner.run([PS], { deadline: 100_000 }), [{ name: 'ps', code: 124, lines: [], skipped: true }])
+  assert.equal(now, 5_000)
+  answer = true
+  assert.equal((await runner.run([PS], { deadline: 100_000 }))[0]?.code, 0)
 })
 
 test('on Windows no login shell is asked for docker', async () => {

@@ -85,9 +85,14 @@ test('ssh is /usr/bin/ssh, and on Windows its own OpenSSH, then ssh.exe in PATH'
   assert.equal(resolveSshPath('win32', env, () => true), system)
   assert.equal(resolveSshPath('win32', env, only('ssh.exe', git)), git)
   assert.equal(resolveSshPath('win32', {}, () => false), system)
+  const asked: string[] = []
+  resolveSshPath('win32', { PATH: '\\\\srv\\tools;C:\\a' }, (p) => { asked.push(p); return false })
+  assert.deepEqual(asked, [system, 'C:\\a\\ssh.exe']) // no network share
 })
 test('on Windows docker is looked up in the full paths of PATH, then in Docker Desktop', () => {
   assert.deepEqual(dockerCandidates('win32', { PATH: 'C:\\a b;"D:\\c";.;bin;;\\rooted' }), ['C:\\a b\\docker.exe', 'D:\\c\\docker.exe', DOCKER_DESKTOP_WINDOWS])
+  // A network share comes last: looking there can be slow.
+  assert.deepEqual(dockerCandidates('win32', { PATH: '\\\\srv\\tools;C:\\a' }), ['C:\\a\\docker.exe', DOCKER_DESKTOP_WINDOWS, '\\\\srv\\tools\\docker.exe'])
   assert.deepEqual(dockerCandidates('win32', {}), [DOCKER_DESKTOP_WINDOWS])
   for (const platform of ['darwin', 'linux']) assert.equal(dockerCandidates(platform, { PATH: '/x' }), DOCKER_CANDIDATES)
 })

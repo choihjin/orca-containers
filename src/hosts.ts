@@ -1,7 +1,7 @@
 import type { FocusContext, HostId, HostInfo, HostStatus } from './protocol'
 import { isSupportedLocalPlatform, isSupportedRemoteKernel, localName, localNameInText, supportsLocalTerminals } from './platform'
 import { CliError, type OrcaCli } from './remote/orca-cli'
-import { kernelKey, type KeyValueStore } from './remote/ssh'
+import { kernelKey, sshHostName, type KeyValueStore } from './remote/ssh'
 
 export type LocalWorkspace = { id: string; name: string; path: string; branch: string | null }
 export type HostsDeps = {
@@ -102,7 +102,9 @@ export function createHosts(deps: HostsDeps): Hosts {
   // host counts. Whether ssh reaches it shows in each request's answer.
   async function hostsOf(snap: Snapshot): Promise<HostInfo[]> {
     const ssh = await Promise.all(snap.envs.map(async (env): Promise<HostInfo> => {
-      const info = (status: HostStatus): HostInfo => ({ id: `ssh:${env}`, label: env, kind: 'ssh', status })
+      const sshName = sshHostName(env)
+      const info = (status: HostStatus): HostInfo =>
+        ({ id: `ssh:${env}`, label: env, kind: 'ssh', status, ...(sshName !== null && sshName !== env ? { sshName } : {}) })
       const kernel = await storage.get(kernelKey(env))
       return info(typeof kernel === 'string' && !isSupportedRemoteKernel(kernel) ? 'unsupported' : 'ready')
     }))

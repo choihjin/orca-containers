@@ -15,27 +15,34 @@ export function supportsLocalTerminals(platform: string): boolean {
 
 type Env = Record<string, string | undefined>
 
-// The full paths `file` could have in PATH on Windows, in PATH order. Relative entries are left out, so a program in the
-// current directory is never run.
-function onWindowsPath(env: Env, file: string): string[] {
-  return (env.PATH ?? env.Path ?? '').split(';')
+// The full paths `file` could have in PATH on Windows, in PATH order: on a drive, and on a network share (\\server\...), which
+// Windows may take many seconds to answer for when the server is away. Relative entries are left out, so a program in
+// the current directory is never run.
+function onWindowsPath(env: Env, file: string): { drive: string[]; network: string[] } {
+  const paths = (env.PATH ?? env.Path ?? '').split(';')
     .map((dir) => dir.trim().replace(/^"(.*)"$/, '$1'))
     .filter((dir) => /^(?:[A-Za-z]:[\\/]|\\\\)/.test(dir))
     .map((dir) => win32.join(dir, file))
+  const isNetwork = (path: string) => path.startsWith('\\\\')
+  return { drive: paths.filter((path) => !isNetwork(path)), network: paths.filter(isNetwork) }
 }
 
 export const DOCKER_DESKTOP_WINDOWS = 'C:\\Program Files\\Docker\\Docker\\resources\\bin\\docker.exe'
-// Where docker may be on this computer. On Windows that is PATH, then Docker Desktop; no login shell is asked there.
+// Where docker may be on this computer. On Windows that is PATH, then Docker Desktop, then the network shares in
+// PATH; no login shell is asked there.
 export function dockerCandidates(platform: string, env: Env): readonly string[] {
-  return platform === 'win32' ? [...onWindowsPath(env, 'docker.exe'), DOCKER_DESKTOP_WINDOWS] : DOCKER_CANDIDATES
+  if (platform !== 'win32') return DOCKER_CANDIDATES
+  const { drive, network } = onWindowsPath(env, 'docker.exe')
+  return [...drive, DOCKER_DESKTOP_WINDOWS, ...network]
 }
 
 export const POSIX_SSH = '/usr/bin/ssh'
-// On Windows: the OpenSSH client that comes with Windows, else ssh.exe in PATH. Always a full path.
+// On Windows: the OpenSSH client that comes with Windows, else ssh.exe in PATH, network shares left out (this check waits for its
+// answer). Always a full path.
 export function resolveSshPath(platform: string, env: Env, exists: (path: string) => boolean): string {
   if (platform !== 'win32') return POSIX_SSH
   const system = win32.join(env.SystemRoot ?? env.SYSTEMROOT ?? 'C:\\Windows', 'System32', 'OpenSSH', 'ssh.exe')
-  return [system, ...onWindowsPath(env, 'ssh.exe')].find((path) => exists(path)) ?? system
+  return [system, ...onWindowsPath(env, 'ssh.exe').drive].find((path) => exists(path)) ?? system
 }
 
 // What the panel and the messages call the computer Orca runs on.

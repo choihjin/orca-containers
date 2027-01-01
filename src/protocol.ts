@@ -5,8 +5,9 @@ export type HostId = 'local' | `ssh:${string}`
 // unsupported: the local platform is not macOS, Linux or Windows, or the SSH host's stored kernel is not Linux or macOS.
 // Orca's workspace listing does not decide a status: an SSH host is ready unless unsupported, and ssh tells the rest.
 export type HostStatus = 'ready' | 'unsupported'
+// sshName: the name ssh is given, when it is not the host's own name (see sshHostName); the panel shows it beside the label.
 // terminals: false when no terminal can open on the host (this computer on Windows); left out otherwise.
-export type HostInfo = { id: HostId; label: string; kind: 'local' | 'ssh'; status: HostStatus; terminals?: false }
+export type HostInfo = { id: HostId; label: string; kind: 'local' | 'ssh'; status: HostStatus; sshName?: string; terminals?: false }
 // ssh-failed: ssh itself failed (unknown host, no login without a prompt, could not start). `message` says what failed
 // and names the host when there is one (the could-not-start message has none).
 // startup-shell: an SSH host's login startup files seem to start tmux, screen or byobu, so a terminal's typed command could land

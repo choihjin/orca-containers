@@ -1,5 +1,6 @@
 import { execFile, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
+import { access } from 'node:fs/promises'
 import { ownTimeoutSeconds, type DockerCommand } from '../docker/commands'
 import type { CommandResult } from '../docker/parse'
 import { DOCKER_CANDIDATES, dockerCandidates, loginShellFor } from '../platform'
@@ -9,7 +10,7 @@ export type LocalExec = (file: string, args: string[], options: { timeoutMs: num
   Promise<{ code: number; stdout: string; stderr: string; timedOut: boolean }>
 export type LocalDeps = {
   exec: LocalExec
-  exists: (path: string) => boolean
+  exists: (path: string) => boolean | Promise<boolean>
   candidates?: readonly string[] // where docker may be, in order; DOCKER_CANDIDATES when left out
   loginShellWhich: () => Promise<string | null>
   now: () => number
@@ -19,6 +20,7 @@ export type LocalRunner = { run(commands: readonly DockerCommand[], options: Run
 
 const MAX_BUFFER = 64 * 1024 * 1024
 const WHICH_TIMEOUT_MS = 5_000
+const EXISTS_TIMEOUT_MS = 1_000
 
 function toLines(text: string): string[] {
   if (text === '') return []
@@ -27,16 +29,40 @@ function toLines(text: string): string[] {
   return lines
 }
 
+// Whether a file is there, without blocking the worker: a path that has not answered after `limitMs` (a network drive whose
+// server is away) counts as missing. Calls for a path still being looked at share that one look.
+export function timedExists(limitMs: number = EXISTS_TIMEOUT_MS, look: (path: string) => Promise<unknown> = access): (path: string) => Promise<boolean> {
+  const looking = new Map<string, Promise<boolean>>()
+  return async (path) => {
+    let found = looking.get(path)
+    if (!found) {
+      found = look(path).then(() => true, () => false).finally(() => looking.delete(path))
+      looking.set(path, found)
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const late = new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), limitMs) })
+    try {
+      return await Promise.race([found, late])
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+}
+
 export function createLocalRunner(deps: LocalDeps): LocalRunner {
   let docker: string | null | undefined
 
-  // Candidates are free; the login shell is only tried when its own timeout fits in the remaining budget.
+  // Candidates are quick to check, and the whole check has a limit too; the login shell is only tried when its own timeout fits in the remaining budget.
   // skipped: presence is unknown because there was no time to look (not cached, reported as a timeout).
   async function resolveDocker(remaining: number): Promise<{ path: string | null; skipped: boolean }> {
     if (docker !== undefined) return { path: docker, skipped: false }
-    const candidate = (deps.candidates ?? DOCKER_CANDIDATES).find((path) => deps.exists(path))
-    if (candidate) return { path: (docker = candidate), skipped: false }
-    if (remaining < WHICH_TIMEOUT_MS) return { path: null, skipped: true }
+    const started = deps.now()
+    const spent = () => deps.now() - started
+    for (const candidate of deps.candidates ?? DOCKER_CANDIDATES) {
+      if (spent() >= Math.min(remaining, WHICH_TIMEOUT_MS)) return { path: null, skipped: true }
+      if (await deps.exists(candidate)) return { path: (docker = candidate), skipped: false }
+    }
+    if (remaining - spent() < WHICH_TIMEOUT_MS) return { path: null, skipped: true }
     const found = await deps.loginShellWhich()
     if (found) docker = found
     return { path: found, skipped: false }
@@ -153,7 +179,7 @@ export function nodeLocalDeps(platform: string = process.platform): LocalDeps {
   return {
     exec: (file, args, { timeoutMs, merge }) =>
       merge ? runMerged(file, args, timeoutMs, MAX_BUFFER) : run(file, args, timeoutMs, MAX_BUFFER),
-    exists: (path) => existsSync(path),
+    exists: timedExists(),
     candidates: dockerCandidates(platform, process.env),
     async loginShellWhich() {
       if (platform === 'win32') return null // no POSIX login shell; the candidates cover PATH

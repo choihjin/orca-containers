@@ -81,6 +81,7 @@ Start, Stop, Restart, Up, Down을 쓸 수 있습니다. 행은 클릭할 때마�
   `ssh -o BatchMode=yes <호스트 이름> true`를 실행해 보세요. 오류 없이 끝나야 합니다. 호스트 이름은 영문자, 숫자,
   `.`, `_`, `-`로 이루어지고 첫 글자가 영문자나 숫자여야 합니다. 공백이나 악센트가 붙은
   라틴 문자가 있는 이름은 단순한 이름으로 바꿔 쓰므로, `Host` 항목도 그 이름이어야 합니다(`Máy Đà Lạt` → `may-da-lat`).
+  호스트 목록에 `Máy Đà Lạt (SSH: may-da-lat)`처럼 그 이름이 표시되니, 원하는 컴퓨터가 맞는지 확인하세요.
   그 밖의 이름이나, 바꾼 이름이 다른 호스트와 겹치는 호스트는 ssh로 쓸 수 없습니다.
 - 목록, 동작(삭제와 Compose 동작 포함), 패널 안의 로그에는 이 ssh 로그인만 있으면 됩니다. SSH 호스트에서 Shell,
   **Open in terminal**, Pull, Compose Up을 쓰려면 Orca에 그 호스트의 워크스페이스가 있고, 그 호스트에 대한 Orca 자체
@@ -108,10 +109,9 @@ Windows의 Orca에서는 SSH 호스트와 이 컴퓨터의 docker를 관리할 �
 
 - 플러그인은 `orca.exe`, `ssh.exe`, `docker.exe`를 cmd나 PowerShell을 거치지 않고 직접 실행합니다. ssh는 Windows에 들어 있는
   OpenSSH를 쓰고, 없으면 PATH의 `ssh.exe`를 씁니다. docker는 PATH의 `docker.exe`를 쓰고, 없으면 Docker Desktop의 것을 씁니다.
+  PATH의 네트워크 공유는 마지막에 찾습니다.
 - **이 컴퓨터에서는 Shell, Open in terminal, Pull, Compose Up이 꺼져 있습니다**([아직 지원하지 않는 것](#아직-지원하지-않는-것) 참고).
   SSH 호스트에서는 쓸 수 있습니다.
-- 이 컴퓨터의 프로젝트 파일이 `C:\shop` 같은 Windows 경로에 있으면 Compose Start, Stop, Restart, Down은 아직 동작하지 않습니다.
-  SSH 호스트에서는 동작합니다.
 
 ## 설치
 

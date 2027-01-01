@@ -86,7 +86,7 @@ export function createWorkerModule(deps: WorkerDeps): { default: (orca: OrcaWork
       const hosts = createHosts({ cli, listLocalWorkspaces, platform: deps.platform, storage, now: deps.now, log: (m) => orca.log(m) })
       const ssh = createSshRunner({ exec: deps.makeSshExec(), storage, now: deps.now, randomHex: deps.randomHex, localName: localNameInText(deps.platform), ...(deps.sshPath ? { sshPath: deps.sshPath } : {}) })
       const service = createService({
-        hosts, local, ssh, cli, storage, now: deps.now, log: (m) => orca.log(m),
+        hosts, local, ssh, cli, storage, now: deps.now, log: (m) => orca.log(m), windows: deps.platform === 'win32',
         openLocalTerminal: async (o) => (await orca.host.call('terminal.create', { workspaceId: o.workspaceId, title: o.title, command: o.command })).terminalId,
       })
       wired = { hosts, service }

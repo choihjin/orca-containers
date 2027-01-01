@@ -88,7 +88,8 @@ containers are running, with Start, Stop, Restart, Up and Down. The row expands 
   `ssh -o BatchMode=yes <host name> true` in a terminal on this Mac: it must finish without an error.
   The host name must be made of ASCII letters, digits, `.`, `_` and `-`, and start with a letter or digit. A
   name with spaces or accented Latin letters is turned into a plain one, and the `Host` entry needs that: `Máy Đà Lạt`
-  becomes `may-da-lat`. Other names cannot be used with ssh, and neither can two hosts that end up with the same name.
+  becomes `may-da-lat`. The host picker shows that name, as in `Máy Đà Lạt (SSH: may-da-lat)`: check that it is the
+  machine you mean. Other names cannot be used with ssh, and neither can two hosts that end up with the same name.
 - Listing, actions (deleting and Compose actions included) and the logs in the panel need only that ssh login. Shell,
   **Open in terminal**, Pull and Compose Up on an SSH host also need a workspace on that host in Orca, and Orca's own
   connection to that host.
@@ -114,11 +115,10 @@ With Orca on Windows, the panel manages your SSH hosts and the docker on this co
 Your user on the remote host must be allowed to use Docker: `docker ps` must work there without `sudo`.
 
 - The plugin starts `orca.exe`, `ssh.exe` and `docker.exe` directly, never through cmd or PowerShell. ssh is Windows' own
-  OpenSSH client, else `ssh.exe` in PATH. docker is `docker.exe` in PATH, else Docker Desktop's.
+  OpenSSH client, else `ssh.exe` in PATH. docker is `docker.exe` in PATH, else Docker Desktop's;
+  network shares in PATH are looked at last.
 - **Shell, Open in terminal, Pull and Compose Up are off for this computer** (see [Not supported yet](#not-supported-yet)).
   They work on SSH hosts.
-- Compose Start, Stop, Restart and Down do not work yet for projects on this computer whose files are at a Windows path
-  such as `C:\shop`. They work on SSH hosts.
 
 ## Install
 

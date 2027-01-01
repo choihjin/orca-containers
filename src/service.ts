@@ -17,6 +17,8 @@ export type ServiceDeps = {
   hosts: Hosts; local: LocalRunner; ssh: SshRunner; cli: OrcaCli; now: () => number; log?: (message: string) => void
   /** Read only: the kernel each SSH host last reported (the ssh runner writes it). */
   storage: Pick<KeyValueStore, 'get'>
+  /** This computer runs Windows: its Compose projects may be at Windows paths. */
+  windows?: boolean
   /** Resolves with the id of the terminal it created. */
   openLocalTerminal: (o: { workspaceId: string; title: string; command: string }) => Promise<string>
 }
@@ -104,6 +106,7 @@ function answerLines(lines: readonly string[]): string[] {
 
 export function createService(deps: ServiceDeps): Service {
   const { hosts, local, ssh, cli } = deps
+  const windowsPaths = (hostId: HostId): boolean => deps.windows === true && envOf(hostId) === null
 
   // Unknown host -> invalid; unsupported -> unsupported. Nothing else: Orca's workspace listing of an SSH host does
   // not stop a request, ssh answers for itself. This Mac is known from the platform alone; an SSH id needs the host
@@ -217,7 +220,7 @@ export function createService(deps: ServiceDeps): Service {
   async function composeTargetOf(hostId: HostId, project: string, lookup: DockerCommand, options: RunOptions): Promise<Result<ComposeTarget>> {
     const ran = await runOne(hostId, lookup, options)
     if (!ran.ok) return ran
-    const target = parseComposeTarget(project, ran.value)
+    const target = parseComposeTarget(project, ran.value, windowsPaths(hostId))
     return 'kind' in target ? { ok: false, problem: target } : { ok: true, value: target }
   }
 
@@ -317,7 +320,7 @@ export function createService(deps: ServiceDeps): Service {
       if (!lookup.ok) return lookup
       const target = await composeTargetOf(hostId, project, lookup.value, options)
       if (!target.ok) return target
-      const command = checked(() => composeCommand(target.value, action))
+      const command = checked(() => composeCommand(target.value, action, windowsPaths(hostId)))
       if (!command.ok) return command
       const ran = await runOne(hostId, command.value, options, composeFailure)
       return ran.ok ? { ok: true, value: { done: true } } : ran
