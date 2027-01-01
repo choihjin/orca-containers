@@ -32,6 +32,11 @@ export function hostOptions(hosts: readonly HostInfo[], lang: Lang = 'en'): { va
   })
 }
 
+// Whether Shell, Open in terminal, Pull and Up can open a terminal on the host. The worker refuses them too.
+export function opensTerminals(hosts: readonly HostInfo[] | null, hostId: HostId): boolean {
+  return hosts?.find((h) => h.id === hostId)?.terminals !== false
+}
+
 export function nextHost(current: HostId | null, matched: HostId | null, follow: boolean, hosts: readonly HostInfo[]): HostId | null {
   if (follow && matched !== null && hosts.some((h) => h.id === matched && h.status === 'ready')) return matched
   if (current !== null && hosts.some((h) => h.id === current)) return current

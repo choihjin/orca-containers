@@ -97,10 +97,11 @@ export function createOrcaCli(cliPath: string, exec: Exec, timeoutMs = 30_000): 
   }
 }
 
-export function nodeExec(): Exec {
+// `env`: the CLI's environment; left out, it inherits the worker's.
+export function nodeExec(env?: Record<string, string | undefined>): Exec {
   return (file, args, { timeoutMs }) =>
     new Promise((resolve, reject) => {
-      execFile(file, args, { timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024 }, (error, stdout) => {
+      execFile(file, args, { timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024, windowsHide: true, ...(env ? { env } : {}) }, (error, stdout) => {
         const failure = error as (NodeJS.ErrnoException & { killed?: boolean; signal?: string | null }) | null
         const fail = (code: string, message: string) => reject(Object.assign(new Error(message), { code }))
         if (failure && (failure.killed === true || failure.signal)) fail('cli_timeout', `Orca CLI timed out after ${timeoutMs} ms`)

@@ -84,6 +84,8 @@ export type Messages = {
   refreshLogs: string
   closeLogs: string
   openInTerminal: string
+  // Under the disabled terminal buttons of a local Windows host.
+  noLocalTerminals: string
   loadingLogs: string
   noLogs: string
   // The pull row.
@@ -156,6 +158,7 @@ const en: Messages = {
   refreshLogs: 'Refresh logs',
   closeLogs: 'Close logs',
   openInTerminal: 'Open in terminal',
+  noLocalTerminals: 'Terminals on this Windows computer are not supported yet.',
   loadingLogs: 'Loading logs',
   noLogs: 'No log output',
   imageToPull: 'Image to pull',
@@ -164,7 +167,7 @@ const en: Messages = {
     `This host's login files (${files}) may start tmux, screen or byobu. The command could be typed into that session.`,
   openAnyway: 'Open anyway',
   problems: {
-    unsupported: { title: 'Not supported here', description: 'This version supports Orca on macOS or Linux, with Linux or macOS SSH hosts.' },
+    unsupported: { title: 'Not supported here', description: 'This version supports Orca on macOS, Linux or Windows, with Linux or macOS SSH hosts.' },
     unreachable: { title: 'Host unreachable', description: 'Orca could not reach this host. Check its SSH connection in Orca.' },
     'no-workspace': { title: 'No workspace on this host', description: 'Open a workspace on this host in Orca first.' },
     'docker-missing': { title: 'Docker CLI not found', description: 'Install the docker command on this host.' },
@@ -241,6 +244,7 @@ const ko: Messages = {
   refreshLogs: '로그 새로고침',
   closeLogs: '로그 닫기',
   openInTerminal: '터미널에서 열기',
+  noLocalTerminals: '이 Windows 컴퓨터의 터미널은 아직 지원하지 않습니다.',
   loadingLogs: '로그를 불러오는 중',
   noLogs: '로그가 없습니다',
   imageToPull: 'Pull할 이미지',
@@ -248,7 +252,7 @@ const ko: Messages = {
   startupShellWarning: (files) => `이 호스트의 로그인 파일(${files})이 tmux, screen 또는 byobu를 띄울 수 있습니다. 명령이 그 세션에 입력될 수 있습니다.`,
   openAnyway: '그래도 열기',
   problems: {
-    unsupported: { title: '여기서는 지원하지 않습니다', description: '이 버전은 macOS·Linux의 Orca와 Linux·macOS SSH 호스트를 지원합니다.' },
+    unsupported: { title: '여기서는 지원하지 않습니다', description: '이 버전은 macOS·Linux·Windows의 Orca와 Linux·macOS SSH 호스트를 지원합니다.' },
     unreachable: { title: '호스트에 연결할 수 없습니다', description: 'Orca가 이 호스트에 연결하지 못했습니다. Orca에서 이 호스트의 SSH 연결을 확인하세요.' },
     'no-workspace': { title: '이 호스트에 워크스페이스가 없습니다', description: '먼저 Orca에서 이 호스트의 워크스페이스를 여세요.' },
     'docker-missing': { title: 'Docker CLI를 찾을 수 없습니다', description: '이 호스트에 docker 명령을 설치하세요.' },

@@ -1,5 +1,5 @@
 import type { FocusContext, HostId, HostInfo, HostStatus } from './protocol'
-import { isSupportedLocalPlatform, isSupportedRemoteKernel, localName, localNameInText } from './platform'
+import { isSupportedLocalPlatform, isSupportedRemoteKernel, localName, localNameInText, supportsLocalTerminals } from './platform'
 import { CliError, type OrcaCli } from './remote/orca-cli'
 import { kernelKey, type KeyValueStore } from './remote/ssh'
 
@@ -92,21 +92,21 @@ export function createHosts(deps: HostsDeps): Hosts {
   }
 
   const localHost = (): HostInfo =>
-    ({ id: 'local', label: localName(deps.platform), kind: 'local', status: isSupportedLocalPlatform(deps.platform) ? 'ready' : 'unsupported' })
+    ({
+      id: 'local', label: localName(deps.platform), kind: 'local', status: isSupportedLocalPlatform(deps.platform) ? 'ready' : 'unsupported',
+      ...(supportsLocalTerminals(deps.platform) ? {} : { terminals: false as const }),
+    })
 
   // Status is derived on every call: a kernel recorded by an ssh run shows up without a new read.
-  // Off a supported local platform nothing is tried, SSH hosts included (spec 2.1). Orca's workspace listing of a
-  // host does not count: whether ssh reaches it shows in each request's answer.
+  // Only its own kernel decides an SSH host's status: neither the local platform nor Orca's workspace listing of the
+  // host counts. Whether ssh reaches it shows in each request's answer.
   async function hostsOf(snap: Snapshot): Promise<HostInfo[]> {
-    const local = localHost()
-    const supported = local.status === 'ready'
     const ssh = await Promise.all(snap.envs.map(async (env): Promise<HostInfo> => {
       const info = (status: HostStatus): HostInfo => ({ id: `ssh:${env}`, label: env, kind: 'ssh', status })
-      if (!supported) return info('unsupported')
       const kernel = await storage.get(kernelKey(env))
       return info(typeof kernel === 'string' && !isSupportedRemoteKernel(kernel) ? 'unsupported' : 'ready')
     }))
-    return [local, ...ssh]
+    return [localHost(), ...ssh]
   }
 
   // The local terminals among the focused workspace's terminals; none when the CLI cannot list them.

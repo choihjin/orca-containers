@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { InvalidInputError, type DockerCommand } from '../docker/commands'
 import { cleanLabel, type CommandResult } from '../docker/parse'
-import { isSupportedRemoteKernel } from '../platform'
+import { isSupportedRemoteKernel, POSIX_SSH } from '../platform'
 import type { ProblemKind, Result, RunOptions } from '../protocol'
 import { extractRun, readyInfo } from './markers'
 import { sshScript, STARTUP_FILES, startupScript } from './script'
@@ -9,10 +9,10 @@ import { sshScript, STARTUP_FILES, startupScript } from './script'
 export type KeyValueStore = { get(key: string): Promise<unknown>; set(key: string, value: unknown): Promise<void>; delete(key: string): Promise<void> }
 export const kernelKey = (env: string) => `kernel:${env}` // string: the kernel the host last reported
 
-export const SSH_PATH = '/usr/bin/ssh', SSH_RUN_TIMEOUT_MS = 60_000, SSH_KILL_GRACE_MS = 2_000
+export const SSH_PATH = POSIX_SSH, SSH_RUN_TIMEOUT_MS = 60_000, SSH_KILL_GRACE_MS = 2_000
 export const SSH_STDOUT_MAX = 64 * 1024 * 1024, SSH_STDERR_MAX = 64 * 1024
 
-// The Orca host name is the ssh destination. A leading letter or digit keeps it from being read as an ssh option
+// What is given to ssh as its destination (see sshHostName). A leading letter or digit keeps it from being read as an ssh option
 // (the `--` before it does too); the rest keeps out spaces, shell syntax and `user@`.
 const HOST_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$/
 const NONCE_RE = /^[0-9a-f]{8}$/
@@ -31,14 +31,24 @@ const SSH_OPTIONS = [
   '-o', 'LogLevel=ERROR', '-T',
 ]
 
+// The ssh destination for an Orca host name: the name itself when ssh can take it. A name that only has spaces or accented
+// Latin letters in the way gets a plain form for the person's ~/.ssh/config: "Máy Đà Lạt" -> "may-da-lat". null for
+// any other name: nothing is guessed from it. The result always passes HOST_NAME_RE.
+export function sshHostName(name: string): string | null {
+  if (HOST_NAME_RE.test(name)) return name
+  const plain = name.normalize('NFD').replace(/\p{M}/gu, '').replace(/[đĐ]/g, 'd').replace(/ +/g, '-').toLowerCase()
+  return HOST_NAME_RE.test(plain) ? plain : null
+}
+
 export function sshArgs(name: string): string[] {
-  if (!HOST_NAME_RE.test(name)) throw new InvalidInputError(`"${cleanText(name, STDERR_LINE_MAX)}" cannot be used as an ssh host name.`)
-  return [...SSH_OPTIONS, '--', name, 'sh -s']
+  const host = sshHostName(name)
+  if (host === null) throw new InvalidInputError(`"${cleanText(name, STDERR_LINE_MAX)}" cannot be used as an ssh host name.`)
+  return [...SSH_OPTIONS, '--', host, 'sh -s']
 }
 
 export type SshExecResult = { code: number | null; stdout: string; stderr: string; timedOut: boolean; spawnError?: string; overflow?: boolean }
 export type SshExec = (file: string, args: string[], o: { input: string; timeoutMs: number; signal?: AbortSignal }) => Promise<SshExecResult>
-type Spawn = (file: string, args: string[], options: { stdio: ['pipe', 'pipe', 'pipe'] }) => ChildProcess
+type Spawn = (file: string, args: string[], options: { stdio: ['pipe', 'pipe', 'pipe']; windowsHide: true }) => ChildProcess
 // Tests make the limits small and may hand in a fake child.
 export type SshExecOptions = { stdoutMax?: number; stderrMax?: number; killGraceMs?: number; spawn?: Spawn }
 
@@ -108,7 +118,7 @@ export function nodeSshExec(options: SshExecOptions = {}): SshExec {
       stop()
     }
     try {
-      child = start(file, args, { stdio: ['pipe', 'pipe', 'pipe'] })
+      child = start(file, args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
     } catch (error) {
       finish({ code: null, stdout: '', stderr: '', timedOut: false, spawnError: error instanceof Error ? error.message : String(error) })
       return
@@ -152,7 +162,8 @@ function startupAnswer(results: readonly CommandResult[]): string[] | null {
   return STARTUP_FILES.filter((path) => section.lines.includes(path))
 }
 
-// ssh's own failure (exit 255 before the script said READY), told apart by its stderr.
+// ssh's own failure (exit 255 before the script said READY), told apart by its stderr. `env` is the name ssh was given,
+// the one ~/.ssh/config needs.
 function sshFailure(env: string, stderr: string, here: string): Result<never> {
   if (/Could not resolve hostname/.test(stderr)) {
     return fail('ssh-failed', `No ssh host named "${env}" on ${here}. Add a "Host ${env}" entry with key login to ~/.ssh/config.`)
@@ -212,7 +223,7 @@ export function createSshRunner(deps: SshRunnerDeps): SshRunner {
     if (run.complete) return { ok: true, value: run.results }
     if (maybeSent) return unknownResult()
     if (stopped) return fail('timeout', `The ssh session to "${env}" did not finish in time`)
-    if (!ready && out.code === 255) return sshFailure(env, out.stderr, here)
+    if (!ready && out.code === 255) return sshFailure(sshHostName(env) ?? env, out.stderr, here)
     return fail('failed', `The ssh session to "${env}" ended before docker finished.`)
   }
 

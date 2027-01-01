@@ -54,7 +54,9 @@ export function classifyFailure(result: CommandResult, from: 'first' | 'last' = 
   if (result.code === 124) return { kind: 'timeout', message: 'The command timed out' }
   if (result.code === 127 || text.includes('command not found')) return { kind: 'docker-missing', message: 'Docker was not found' }
   if (text.includes('permission denied')) return { kind: 'permission-denied', message: 'Permission denied for the Docker socket' }
-  if (text.includes('cannot connect to the docker daemon') || text.includes('is the docker daemon running')) {
+  // The last one is newer docker's wording, seen on Windows when its named pipe does not exist.
+  if (text.includes('cannot connect to the docker daemon') || text.includes('is the docker daemon running')
+    || text.includes('failed to connect to the docker api')) {
     return { kind: 'daemon-down', message: 'The Docker daemon is not running' }
   }
   const meaningful = result.lines.filter((line) => line.trim() !== '' && parseJsonLine(line) === null)

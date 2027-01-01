@@ -76,9 +76,9 @@ containers are running, with Start, Stop, Restart, Up and Down. The row expands 
 
 ## Requirements
 
-- Orca 1.4.255 or newer, on macOS or Linux. On Linux the panel calls the local host "This computer" where this
-  README says "this Mac", and the plugin runs Orca's CLI as `orca-ide` (or `ORCA_CLI_COMMAND` when Orca sets it),
-  never a bare `orca`, which on Linux is usually the GNOME screen reader.
+- Orca 1.4.255 or newer, on macOS, Linux or Windows. On Linux and Windows the panel calls the local host "This computer" where this
+  README says "this Mac". On Linux the plugin runs Orca's CLI as `orca-ide` (or `ORCA_CLI_COMMAND` when Orca sets it),
+  never a bare `orca`, which on Linux is usually the GNOME screen reader. On Windows see [Windows](#windows).
 - `docker` installed on this Mac, and on each SSH host you want to use
 - Compose features need Docker Compose v2 (`docker compose`) on that host
 - SSH hosts running Linux or macOS, added through Orca's own SSH host feature. On a Mac host, Docker Desktop must
@@ -86,11 +86,39 @@ containers are running, with Start, Stop, Restart, Up and Down. The row expands 
 - For each SSH host, a `Host` entry in `~/.ssh/config` on this Mac with exactly the Orca host name, that
   logs in with a key and no prompt (for example a key held by ssh-agent). To check, run
   `ssh -o BatchMode=yes <host name> true` in a terminal on this Mac: it must finish without an error.
-  The host name must be made of ASCII letters, digits, `.`, `_` and `-`, and start with a letter or digit; other
-  names cannot be used with ssh.
+  The host name must be made of ASCII letters, digits, `.`, `_` and `-`, and start with a letter or digit. A
+  name with spaces or accented Latin letters is turned into a plain one, and the `Host` entry needs that: `Máy Đà Lạt`
+  becomes `may-da-lat`. Other names cannot be used with ssh, and neither can two hosts that end up with the same name.
 - Listing, actions (deleting and Compose actions included) and the logs in the panel need only that ssh login. Shell,
   **Open in terminal**, Pull and Compose Up on an SSH host also need a workspace on that host in Orca, and Orca's own
   connection to that host.
+
+## Windows
+
+With Orca on Windows, the panel manages your SSH hosts and the docker on this computer.
+
+1. Add the remote host in Orca as an SSH host (an Orca environment with an `ssh-tunnel` connection). A simple
+   name such as `my-server` is best (see [Requirements](#requirements) for other names).
+2. Add a `Host` entry with exactly that name to `%USERPROFILE%\.ssh\config`, using a key that needs no typing:
+
+   ```text
+   Host my-server
+     HostName 192.0.2.10
+     User me
+     IdentityFile ~/.ssh/id_ed25519
+   ```
+
+3. Run `ssh my-server` once in PowerShell to accept the host key. Then `ssh -o BatchMode=yes my-server true` must finish
+   without an error.
+
+Your user on the remote host must be allowed to use Docker: `docker ps` must work there without `sudo`.
+
+- The plugin starts `orca.exe`, `ssh.exe` and `docker.exe` directly, never through cmd or PowerShell. ssh is Windows' own
+  OpenSSH client, else `ssh.exe` in PATH. docker is `docker.exe` in PATH, else Docker Desktop's.
+- **Shell, Open in terminal, Pull and Compose Up are off for this computer** (see [Not supported yet](#not-supported-yet)).
+  They work on SSH hosts.
+- Compose Start, Stop, Restart and Down do not work yet for projects on this computer whose files are at a Windows path
+  such as `C:\shop`. They work on SSH hosts.
 
 ## Install
 
@@ -102,6 +130,8 @@ https://github.com/choihjin/orca-containers#v0.5.2
 ```
 
 Or from a terminal: `orca plugin install choihjin/orca-containers@v0.5.2` (on Linux, `orca-ide plugin install …`).
+
+To try a local copy, with Windows support for example: `orca plugin dev load <folder>`.
 
 Orca shows what the plugin asks for before it runs anything. Review it, then enable it.
 
@@ -170,10 +200,9 @@ terminal, Pull and Compose Up) go through the Orca command-line tool.
 
 ## Not supported yet
 
-- **Orca on Windows.** Not built yet, because it needs a Windows machine to verify. Orca's CLI there is
-  `orca.cmd`, which Node cannot start without a shell. The Shell command's quoting also differs between cmd,
-  PowerShell and WSL. Getting either wrong could let a value become a second command, so this waits until it can
-  be tested.
+- **Terminals on a local Windows computer.** The quoting of the typed command differs between cmd, PowerShell and WSL.
+  Getting it wrong could let a value become a second command, so Shell, Open in terminal, Pull and Compose Up stay off
+  there for now.
 - **Orca older than 1.4.255.** The panel and settings APIs it uses exist from Orca 1.4.246. The exact versions of
   the panel components and Orca CLI behaviours it relies on are not documented, and no older Orca was available
   to test. So the requirement stays at 1.4.255.

@@ -9,7 +9,7 @@ import { actionCommand, composeCommand, composeLabelsCommand, InvalidInputError,
 import type { CommandResult } from '../docker/parse'
 import { MARK, sshScript, startupScript } from './script'
 import {
-  createSshRunner, kernelKey, nodeSshExec, SSH_KILL_GRACE_MS, SSH_PATH, SSH_RUN_TIMEOUT_MS, sshArgs, type KeyValueStore, type SshExec,
+  createSshRunner, kernelKey, nodeSshExec, SSH_KILL_GRACE_MS, SSH_PATH, SSH_RUN_TIMEOUT_MS, sshArgs, sshHostName, type KeyValueStore, type SshExec,
 } from './ssh'
 
 const NONCE = 'abcdef01'
@@ -94,14 +94,25 @@ describe('ssh argv', () => {
     assert.equal(t.calls.length, 0)
   })
 
-  test('names with a space, ;, $, an empty name and a 256-character name are refused without spawning', async () => {
-    for (const name of ['my host', 'a;b', 'a$b', '', 'h'.repeat(256), '.hidden', '_x', 'a\nb', 'a/b', 'user@host']) {
+  test('names with ;, $, a letter with no plain form, an empty name and a 256-character name are refused without spawning', async () => {
+    for (const name of ['서버 1', 'сервер', 'my host; id', '-o Proxy', ' x', 'a\tb', 'a;b', 'a$b', '', 'h'.repeat(256), '.hidden', '_x', 'a\nb', 'a/b', 'user@host']) {
       assert.throws(() => sshArgs(name), invalidInput)
       const t = setup()
       const res = await t.runner.run(name, SNAPSHOT_COMMANDS, OPTS)
       assert.equal(res.ok ? 'ok' : res.problem.kind, 'ssh-failed', JSON.stringify(name))
       assert.equal(t.calls.length, 0, JSON.stringify(name))
     }
+  })
+
+  test('a name with spaces or accented Latin letters is given to ssh in a plain form', async () => {
+    for (const [name, host] of [['Máy Đà Lạt', 'may-da-lat'], ['Máy Đà Lạt'.normalize('NFD'), 'may-da-lat'], ['My  Host', 'my-host'], ['GPU1', 'GPU1']] as const) {
+      assert.equal(sshHostName(name), host)
+      assert.deepEqual(sshArgs(name), [...FIXED, host, 'sh -s'])
+    }
+    // The message names what ~/.ssh/config needs.
+    const t = setup(() => ({ code: 255, stderr: 'ssh: Could not resolve hostname may-da-lat: No such host is known. \r\n' }))
+    const res = await t.runner.run('Máy Đà Lạt', SNAPSHOT_COMMANDS, OPTS)
+    assert.ok(!res.ok && res.problem.message.includes('Add a "Host may-da-lat" entry'), JSON.stringify(res))
   })
 
   test('a refused name is shown without escape sequences or control characters', async () => {

@@ -2,7 +2,7 @@ import { execFile, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { ownTimeoutSeconds, type DockerCommand } from '../docker/commands'
 import type { CommandResult } from '../docker/parse'
-import { DOCKER_CANDIDATES, loginShellFor } from '../platform'
+import { DOCKER_CANDIDATES, dockerCandidates, loginShellFor } from '../platform'
 import type { RunOptions } from '../protocol'
 
 export type LocalExec = (file: string, args: string[], options: { timeoutMs: number; merge?: boolean }) =>
@@ -10,6 +10,7 @@ export type LocalExec = (file: string, args: string[], options: { timeoutMs: num
 export type LocalDeps = {
   exec: LocalExec
   exists: (path: string) => boolean
+  candidates?: readonly string[] // where docker may be, in order; DOCKER_CANDIDATES when left out
   loginShellWhich: () => Promise<string | null>
   now: () => number
 }
@@ -33,7 +34,7 @@ export function createLocalRunner(deps: LocalDeps): LocalRunner {
   // skipped: presence is unknown because there was no time to look (not cached, reported as a timeout).
   async function resolveDocker(remaining: number): Promise<{ path: string | null; skipped: boolean }> {
     if (docker !== undefined) return { path: docker, skipped: false }
-    const candidate = DOCKER_CANDIDATES.find((path) => deps.exists(path))
+    const candidate = (deps.candidates ?? DOCKER_CANDIDATES).find((path) => deps.exists(path))
     if (candidate) return { path: (docker = candidate), skipped: false }
     if (remaining < WHICH_TIMEOUT_MS) return { path: null, skipped: true }
     const found = await deps.loginShellWhich()
@@ -124,7 +125,7 @@ export function runMerged(file: string, args: string[], timeoutMs: number, maxBu
     }
     let child: ReturnType<typeof spawn>
     try {
-      child = spawn(file, args, { stdio: ['ignore', 'pipe', 'pipe'] })
+      child = spawn(file, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
     } catch (error) {
       finish(execResultFromError(error, '', ''))
       return
@@ -142,10 +143,10 @@ export function runMerged(file: string, args: string[], timeoutMs: number, maxBu
   })
 }
 
-export function nodeLocalDeps(): LocalDeps {
+export function nodeLocalDeps(platform: string = process.platform): LocalDeps {
   const run = (file: string, args: string[], timeoutMs: number, maxBuffer: number) =>
     new Promise<ExecResult>((resolve) => {
-      execFile(file, args, { timeout: timeoutMs, maxBuffer, encoding: 'utf8' }, (error, stdout, stderr) => {
+      execFile(file, args, { timeout: timeoutMs, maxBuffer, encoding: 'utf8', windowsHide: true }, (error, stdout, stderr) => {
         resolve(error ? execResultFromError(error, stdout ?? '', stderr ?? '') : { code: 0, stdout, stderr, timedOut: false })
       })
     })
@@ -153,7 +154,9 @@ export function nodeLocalDeps(): LocalDeps {
     exec: (file, args, { timeoutMs, merge }) =>
       merge ? runMerged(file, args, timeoutMs, MAX_BUFFER) : run(file, args, timeoutMs, MAX_BUFFER),
     exists: (path) => existsSync(path),
+    candidates: dockerCandidates(platform, process.env),
     async loginShellWhich() {
+      if (platform === 'win32') return null // no POSIX login shell; the candidates cover PATH
       const out = await run(loginShellFor(process.env, existsSync), ['-lc', 'command -v docker'], WHICH_TIMEOUT_MS, 1024 * 1024)
       const path = out.stdout.trim()
       return out.code === 0 && path !== '' ? path : null

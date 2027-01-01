@@ -5,7 +5,7 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { isComposeAction } from './docker/commands'
 import { createHosts, type LocalWorkspace } from './hosts'
 import { createLocalRunner, nodeLocalDeps, type LocalRunner } from './local/runner'
-import { localNameInText, resolveOrcaCliPath } from './platform'
+import { localNameInText, orcaCliEnv, resolveOrcaCliPath, resolveSshPath } from './platform'
 import {
   WORK_BUDGET_MS, type ContainerAction, type FocusContext, type HostId, type Problem, type ResourceKind, type RunOptions,
   type TerminalKind,
@@ -18,6 +18,7 @@ import type { Hosts } from './hosts'
 export type WorkerDeps = {
   makeCli: () => OrcaCli; makeLocal: () => LocalRunner; makeSshExec: () => SshExec; platform: string; now: () => number
   randomHex: () => string
+  sshPath?: string // SSH_PATH when left out
 }
 
 type Failure = { ok: false; problem: Problem }
@@ -83,7 +84,7 @@ export function createWorkerModule(deps: WorkerDeps): { default: (orca: OrcaWork
       const local = deps.makeLocal()
       const storage = orca.storage as unknown as KeyValueStore
       const hosts = createHosts({ cli, listLocalWorkspaces, platform: deps.platform, storage, now: deps.now, log: (m) => orca.log(m) })
-      const ssh = createSshRunner({ exec: deps.makeSshExec(), storage, now: deps.now, randomHex: deps.randomHex, localName: localNameInText(deps.platform) })
+      const ssh = createSshRunner({ exec: deps.makeSshExec(), storage, now: deps.now, randomHex: deps.randomHex, localName: localNameInText(deps.platform), ...(deps.sshPath ? { sshPath: deps.sshPath } : {}) })
       const service = createService({
         hosts, local, ssh, cli, storage, now: deps.now, log: (m) => orca.log(m),
         openLocalTerminal: async (o) => (await orca.host.call('terminal.create', { workspaceId: o.workspaceId, title: o.title, command: o.command })).terminalId,
@@ -232,12 +233,16 @@ export function createWorkerModule(deps: WorkerDeps): { default: (orca: OrcaWork
 }
 
 const real = createWorkerModule({
-  makeCli: () => createOrcaCli(resolveOrcaCliPath(process.env, existsSync, process.platform), nodeExec()),
+  makeCli: () => createOrcaCli(
+    resolveOrcaCliPath(process.env, existsSync, process.platform, process.execPath),
+    nodeExec(orcaCliEnv(process.platform, process.env, process.execPath)),
+  ),
   makeLocal: () => createLocalRunner(nodeLocalDeps()),
   makeSshExec: () => nodeSshExec(),
   platform: process.platform,
   now: Date.now,
   randomHex: () => randomBytes(4).toString('hex'),
+  sshPath: resolveSshPath(process.platform, process.env, existsSync),
 })
 export default real.default
 export const deactivate = real.deactivate

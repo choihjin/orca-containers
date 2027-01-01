@@ -39,7 +39,7 @@ const okResults = (): CommandResult[] => [
 ]
 
 // The kernel the last ssh run stored for host A: Linux unless a test says otherwise (null: none stored yet).
-function setup(opts: { status?: HostStatus; anchor?: Anchor | NoAnchor; kernel?: string | null } = {}) {
+function setup(opts: { sshNames?: string[]; localTerminals?: false; status?: HostStatus; anchor?: Anchor | NoAnchor; kernel?: string | null } = {}) {
   const calls: string[] = []
   const log = {
     localRuns: [] as { commands: readonly DockerCommand[]; options: unknown }[],
@@ -64,9 +64,10 @@ function setup(opts: { status?: HostStatus; anchor?: Anchor | NoAnchor; kernel?:
   const anchor = opts.anchor === undefined ? { path: '/w', workspaceId: 'ws1', name: 'proj' } : opts.anchor
   const hosts = {
     async list(): Promise<HostInfo[]> {
-      return [{ id: 'local', label: 'This Mac', kind: 'local', status }, { id: 'ssh:A', label: 'A', kind: 'ssh', status }]
+      return [{ id: 'local', label: 'This Mac', kind: 'local', status },
+        ...(opts.sshNames ?? ['A']).map((name): HostInfo => ({ id: `ssh:${name}`, label: name, kind: 'ssh', status }))]
     },
-    localHost(): HostInfo { return { id: 'local', label: 'This Mac', kind: 'local', status } },
+    localHost(): HostInfo { return { id: 'local', label: 'This Mac', kind: 'local', status, ...(opts.localTerminals === false ? { terminals: false } : {}) } },
     async anchor(hostId: HostId, focus: FocusContext | null) { log.order.push('anchor'); log.anchors.push({ hostId, focus }); return anchor },
     async remember(hostId: HostId, path: string) { log.order.push('remember'); log.remembered.push({ hostId, path }) },
   } as unknown as Hosts
@@ -271,6 +272,29 @@ describe('service', () => {
       assert.deepEqual(r, { ok: false, problem: { kind: 'no-workspace', message: 'This host has no workspace.' } })
       assert.deepEqual(t.calls, [])
     }
+  })
+
+  // On Windows: the panel disables these buttons, and the worker refuses them too.
+  test('a local host without terminals refuses Shell, Logs, Pull and Up before anything runs; its SSH hosts do not', async () => {
+    const t = setup({ localTerminals: false })
+    const refused = { ok: false, problem: { kind: 'failed', message: 'Terminals on this Windows computer are not supported yet.' } }
+    assert.deepEqual(await t.service.openTerminal('local', 'shell', ID, 'web', FOCUS, OPTIONS), refused)
+    assert.deepEqual(await t.service.openTerminal('local', 'logs', ID, 'web', FOCUS, OPTIONS), refused)
+    assert.deepEqual(await t.service.pullTerminal('local', 'nginx:latest', FOCUS, OPTIONS), refused)
+    assert.deepEqual(await t.service.composeUp('local', 'shop', MEMBER, FOCUS, OPTIONS), refused)
+    assert.deepEqual([t.calls, t.log.anchors, t.log.localTerminals], [[], [], []])
+    assert.equal((await t.service.snapshot('local', OPTIONS)).ok, true)
+    assert.equal((await t.service.openTerminal('ssh:A', 'shell', ID, 'web', FOCUS, OPTIONS)).ok, true)
+  })
+
+  test('a host whose rewritten ssh name another host also has is refused; the other one is used as it is', async () => {
+    const t = setup({ sshNames: ['GPU 1', 'GPU-1', 'Đá'] })
+    const r = await t.service.action('ssh:GPU 1', 'stop', ID, OPTIONS)
+    assert.deepEqual(r, { ok: false, problem: { kind: 'ssh-failed', message: '"GPU 1" and "GPU-1" both use the ssh host name "gpu-1". Rename one of them in Orca.' } })
+    assert.equal(t.log.sshRuns.length, 0)
+    assert.equal((await t.service.snapshot('ssh:GPU-1', OPTIONS)).ok, true)
+    assert.equal((await t.service.snapshot('ssh:Đá', OPTIONS)).ok, true)
+    assert.deepEqual(t.log.sshRuns.map((run) => run.env), ['GPU-1', 'Đá'])
   })
 
   test('an unknown host id is invalid', async () => {

@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { composeCommand, composeLabelsCommand, type DockerCommand } from '../docker/commands'
-import { createLocalRunner, createMergedOutput, execResultFromError, LOCAL_TIMEOUT_MS, runMerged, type LocalDeps, type LocalExec } from './runner'
+import { createLocalRunner, createMergedOutput, execResultFromError, LOCAL_TIMEOUT_MS, nodeLocalDeps, runMerged, type LocalDeps, type LocalExec } from './runner'
 import { sshScript } from '../remote/script'
 
 const PS: DockerCommand = { name: 'ps', argv: ['ps'] }
@@ -12,7 +12,7 @@ type Call = { file: string; args: string[]; timeoutMs: number; merge?: boolean }
 type Out = { code: number; stdout: string; stderr: string; timedOut: boolean }
 const ok = (stdout: string, stderr = ''): Out => ({ code: 0, stdout, stderr, timedOut: false })
 
-function setup(opts: { existing?: string[]; shell?: string | null; reply?: (call: Call) => Out; time?: () => number } = {}) {
+function setup(opts: { candidates?: string[]; existing?: string[]; shell?: string | null; reply?: (call: Call) => Out; time?: () => number } = {}) {
   const calls: Call[] = []
   let shellCalls = 0
   const exec: LocalExec = async (file, args, o) => {
@@ -22,6 +22,7 @@ function setup(opts: { existing?: string[]; shell?: string | null; reply?: (call
   }
   const deps: LocalDeps = {
     exec,
+    ...(opts.candidates ? { candidates: opts.candidates } : {}),
     exists: (p) => (opts.existing ?? []).includes(p),
     loginShellWhich: async () => { shellCalls++; return opts.shell ?? null },
     now: opts.time ?? (() => 0),
@@ -36,6 +37,17 @@ test('uses the first existing docker candidate and caches it', async () => {
   assert.deepEqual(t.calls.map((c) => c.file), Array(3).fill('/opt/homebrew/bin/docker'))
   assert.deepEqual(t.calls[0]?.args, ['ps'])
   assert.equal(t.shellCalls(), 0)
+})
+
+test('looks in the given candidates instead of the POSIX ones', async () => {
+  const docker = 'C:\\Program Files\\Docker\\Docker\\resources\\bin\\docker.exe'
+  const t = setup({ candidates: ['C:\\x\\docker.exe', docker], existing: ['/usr/bin/docker', docker] })
+  await t.runner.run([PS], { deadline: 100_000 })
+  assert.deepEqual(t.calls.map((c) => c.file), [docker])
+})
+
+test('on Windows no login shell is asked for docker', async () => {
+  assert.equal(await nodeLocalDeps('win32').loginShellWhich(), null)
 })
 
 test('falls back to the login shell lookup', async () => {
